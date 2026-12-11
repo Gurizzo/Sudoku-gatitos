@@ -23,8 +23,8 @@ import kotlin.random.Random
  * Las posiciones salen de una semilla fija, así la pantalla se ve igual cada vez.
  *
  * Para no pasar por detrás de textos (que no tienen fondo propio), los dibujos chicos van solo en las
- * franjas de los costados, y la luna y la bola de disco se corren durante la partida al hueco libre
- * entre el tablero y los botones ([enPartida]).
+ * franjas de los costados. La luna y la bola de disco van solo en el menú: en la partida ([enPartida])
+ * el tablero, los botones y la paleta ocupan toda la pantalla.
  */
 @Composable
 fun FondoDecorado(decoracion: Decoracion?, modifier: Modifier = Modifier, enPartida: Boolean = false) {
@@ -47,9 +47,8 @@ fun FondoDecorado(decoracion: Decoracion?, modifier: Modifier = Modifier, enPart
 /** Lleva una x entre 0 y 1 a las franjas de los costados: de 0 a 0.06 y de 0.90 a 1. */
 private fun enLosCostados(x: Float) = if (x < 0.5f) x * 0.12f else 0.90f + (x - 0.5f) * 0.20f
 
-/** Dónde va lo grande (luna, bola de disco): arriba a la derecha en el menú, en el hueco libre en la partida. */
-private fun DrawScope.lugarDestacado(enPartida: Boolean) =
-    if (enPartida) Offset(size.width * 0.80f, size.height * 0.70f) else Offset(size.width * 0.88f, 64 * density)
+/** Dónde va lo grande (luna, bola de disco) en el menú: arriba a la derecha. */
+private fun DrawScope.lugarDestacado() = Offset(size.width * 0.88f, 64 * density)
 
 private fun DrawScope.dibujarNieve(puntos: List<Triple<Float, Float, Float>>) {
     for ((x, y, t) in puntos) {
@@ -78,7 +77,7 @@ private fun DrawScope.dibujarConfeti(puntos: List<Triple<Float, Float, Float>>) 
 
 private fun DrawScope.dibujarMurcielagos(puntos: List<Triple<Float, Float, Float>>, enPartida: Boolean) {
     // Luna y algunos murciélagos
-    drawCircle(Color(0xFFFFE0A3), 34 * density, lugarDestacado(enPartida), alpha = 0.9f)
+    if (!enPartida) drawCircle(Color(0xFFFFE0A3), 34 * density, lugarDestacado(), alpha = 0.9f)
     for ((x, y, t) in puntos.take(9)) {
         val c = Offset(enLosCostados(x) * size.width, y * size.height)
         val e = (7f + t * 5f) * density
@@ -119,15 +118,8 @@ private fun DrawScope.dibujarHuevos() {
 }
 
 private fun DrawScope.dibujarBolaDeDisco(puntos: List<Triple<Float, Float, Float>>, enPartida: Boolean) {
-    val centro = lugarDestacado(enPartida)
-    val radio = 30 * density
-    // Rayos de luz y destellos
     val colores = listOf(Color(0xFFFF4FD8), Color(0xFF00E5FF), Color(0xFFFFEB3B), Color(0xFF7C4DFF))
-    for (k in 0 until 12) {
-        val ang = Math.toRadians(k * 30.0 + 10)
-        val fin = Offset(centro.x + cos(ang).toFloat() * size.width, centro.y + sin(ang).toFloat() * size.width)
-        drawLine(colores[k % colores.size], centro, fin, 3 * density, alpha = 0.14f)
-    }
+    // Destellos en los costados
     for ((x, y, t) in puntos.take(24)) {
         val p = Offset(enLosCostados(x) * size.width, y * size.height)
         val r = (3f + t * 4f) * density
@@ -135,9 +127,16 @@ private fun DrawScope.dibujarBolaDeDisco(puntos: List<Triple<Float, Float, Float
         drawLine(color, Offset(p.x - r, p.y), Offset(p.x + r, p.y), 1.5f * density, alpha = 0.8f)
         drawLine(color, Offset(p.x, p.y - r), Offset(p.x, p.y + r), 1.5f * density, alpha = 0.8f)
     }
-    // Hilo y bola con espejitos (en la partida cuelga desde arriba de la bola, sin cruzar el tablero)
-    val inicioDelHilo = if (enPartida) centro.y - radio * 1.8f else 0f
-    drawLine(Color(0xFFBDBDBD), Offset(centro.x, inicioDelHilo), Offset(centro.x, centro.y - radio), 2 * density)
+    if (enPartida) return
+    // En el menú: rayos de luz y la bola colgando
+    val centro = lugarDestacado()
+    val radio = 30 * density
+    for (k in 0 until 12) {
+        val ang = Math.toRadians(k * 30.0 + 10)
+        val fin = Offset(centro.x + cos(ang).toFloat() * size.width, centro.y + sin(ang).toFloat() * size.width)
+        drawLine(colores[k % colores.size], centro, fin, 3 * density, alpha = 0.14f)
+    }
+    drawLine(Color(0xFFBDBDBD), Offset(centro.x, 0f), Offset(centro.x, centro.y - radio), 2 * density)
     drawCircle(Color(0xFF9E9E9E), radio, centro)
     val lado = radio / 4
     var fy = centro.y - radio

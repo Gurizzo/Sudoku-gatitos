@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 enum class Screen { MENU, GAME }
 enum class Status { PLAYING, WON, LOST }
@@ -89,16 +90,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Tema por fiestas
+    /** Automático (temas por fiestas encendido) o Clásico (apagado). */
     var opcionDeTema by mutableStateOf(leerOpcionDeTema())
         private set
+    /** Solo para pruebas y la grabación de la demo: fuerza un tema sin guardarlo. */
+    var temaForzado by mutableStateOf<OpcionDeTema?>(null)
     var fechaDeHoy by mutableStateOf(CalendarioDeFiestas.hoyEnMontevideo())
         private set
-    /** El tema que se ve ahora: el elegido, o el de la fiesta del día si está en "Automático". */
-    val temaActivo: TemaVisual get() = Temas.resolver(opcionDeTema, fechaDeHoy)
+    val temasPorFiestas: Boolean get() = opcionDeTema == OpcionDeTema.AUTOMATICO
+    /** El tema que se ve ahora: el forzado, o el de la fiesta del día si los temas por fiestas están encendidos. */
+    val temaActivo: TemaVisual get() = Temas.resolver(temaForzado ?: opcionDeTema, fechaDeHoy)
 
-    fun elegirTema(opcion: OpcionDeTema) {
-        opcionDeTema = opcion
-        prefs.edit().putString("tema", opcion.name).apply()
+    fun alternarTemasPorFiestas() {
+        opcionDeTema = if (temasPorFiestas) OpcionDeTema.CLASICO else OpcionDeTema.AUTOMATICO
+        prefs.edit().putString("tema", opcionDeTema.name).apply()
     }
 
     /** Se llama al volver a la app, por si cambió el día mientras estaba abierta. */
@@ -106,8 +111,67 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         fechaDeHoy = CalendarioDeFiestas.hoyEnMontevideo()
     }
 
-    private fun leerOpcionDeTema(): OpcionDeTema =
-        OpcionDeTema.entries.firstOrNull { it.name == prefs.getString("tema", null) } ?: OpcionDeTema.AUTOMATICO
+    private fun leerOpcionDeTema(): OpcionDeTema {
+        val guardada = prefs.getString("tema", null)
+        val opcion = Temas.opcionGuardada(guardada)
+        // Migración desde la 1.1.0: una fiesta fija guardada pasa a Automático
+        if (guardada != null && guardada != opcion.name) prefs.edit().putString("tema", opcion.name).apply()
+        return opcion
+    }
+
+    // ---- Aviso de actualización
+    var avisarActualizaciones by mutableStateOf(prefs.getBoolean("avisar_actualizacion", true))
+        private set
+    /** Versión nueva para mostrar en el menú, o null. */
+    var avisoDeVersion by mutableStateOf<AvisoDeVersion?>(null)
+        private set
+    /** Se pueden cambiar en las pruebas para simular otra versión instalada u otro servidor. */
+    var versionInstalada: String = leerVersionInstalada(app)
+    var direccionDeConsulta: String = Actualizaciones.URL_ULTIMA_VERSION
+
+    fun alternarAvisoDeActualizacion() {
+        avisarActualizaciones = !avisarActualizaciones
+        prefs.edit().putBoolean("avisar_actualizacion", avisarActualizaciones).apply()
+        if (!avisarActualizaciones) avisoDeVersion = null
+    }
+
+    /**
+     * Al abrir la app: como mucho una vez por día consulta GitHub, fuera del hilo principal.
+     * Sin internet o con error no muestra nada. [forzar] saltea el límite diario (pruebas).
+     */
+    fun buscarActualizacion(forzar: Boolean = false) {
+        if (!avisarActualizaciones) return
+        val hoy = CalendarioDeFiestas.hoyEnMontevideo()
+        val ultima = prefs.getString("actualizacion_ultima_consulta", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (!forzar && !Actualizaciones.tocaConsultar(hoy, ultima)) return
+        prefs.edit().putString("actualizacion_ultima_consulta", hoy.toString()).apply()
+        val direccion = direccionDeConsulta
+        val instalada = versionInstalada
+        viewModelScope.launch {
+            val publicada = withContext(Dispatchers.IO) { Actualizaciones.consultarUltimaVersion(direccion) } ?: return@launch
+            val descartada = prefs.getString("actualizacion_descartada", null)
+            if (avisarActualizaciones && Actualizaciones.hayQueAvisar(publicada.etiqueta, instalada, descartada)) {
+                avisoDeVersion = publicada
+            }
+        }
+    }
+
+    /** "Ahora no": no vuelve a avisar de esta misma versión. */
+    fun descartarAviso() {
+        avisoDeVersion?.let { prefs.edit().putString("actualizacion_descartada", it.etiqueta).apply() }
+        avisoDeVersion = null
+    }
+
+    /** Solo para pruebas: borra la versión descartada y, si se pide, la fecha de la última consulta. */
+    fun reiniciarAvisoParaPruebas(borrarFecha: Boolean = true) {
+        val editor = prefs.edit().remove("actualizacion_descartada")
+        if (borrarFecha) editor.remove("actualizacion_ultima_consulta")
+        editor.apply()
+        avisoDeVersion = null
+    }
+
+    private fun leerVersionInstalada(app: Application): String =
+        runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "0"
 
     fun toggleNumbers() {
         showNumbers = !showNumbers

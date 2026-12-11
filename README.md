@@ -27,10 +27,17 @@ adb shell am instrument -w -e demo true -e class com.gatitos.sudoku.DemoRecordin
 - Notas, deshacer, borrar y 3 pistas por partida.
 - Opción para mostrar el número en cada gatito.
 - Temas automáticos según las fiestas de Uruguay (ver abajo).
+- Tablero grande, de borde a borde, con el número de cada gatito más grande y con contorno.
+  Funciona en vertical y en horizontal (ahí el tablero ocupa todo el alto) y con la letra del sistema al máximo.
+- Aviso cuando hay una versión nueva (ver abajo).
+
+<p align="center">
+  <img src="docs/tablero-antes-despues.png" alt="Tablero de la versión 1.1.0, con casillas de 42.3 dp, al lado del de la 1.2.0, con casillas de 45 dp, números más grandes y la paleta en dos filas" width="540">
+</p>
 
 ## Temas por fiestas
-Con el ajuste **Tema: Automático** (el que viene por defecto), la app cambia sola de colores y decoración
-según la fecha en Montevideo. También se puede fijar un tema desde el menú.
+Con el interruptor **Temas por fiestas** encendido (viene así por defecto), la app cambia sola de colores
+y decoración según la fecha en Montevideo. Apagado, queda siempre el tema Clásico.
 
 <p align="center">
   <img src="docs/temas.png" alt="Menú de la app con los 7 temas: Clásico, Navidad, Halloween, Carnaval, Turismo, Día del Gato y Noche de la Nostalgia" width="100%">
@@ -50,6 +57,15 @@ El martes de Carnaval es 47 días antes del domingo de Pascua, que se calcula co
 Meeus/Jones/Butcher (`CalendarioDeFiestas.kt`), sin librerías. Los accesorios y decoraciones están
 dibujados con código (Canvas), sin imágenes de terceros. Todos los temas cumplen un contraste mínimo
 de 4.5:1 para textos y números (comprobado en `TemasTest`).
+
+## Aviso de actualización
+Al abrir la app, como mucho una vez por día, se consulta la última versión publicada en
+`https://api.github.com/repos/Gurizzo/Sudoku-gatitos/releases/latest`. Si es más nueva que la instalada,
+aparece el aviso con **Descargar** (abre la página del Release) y **Ahora no** (no vuelve a avisar de esa versión).
+
+La app **solo consulta GitHub para saber cuál es la última versión**: no manda datos, no tiene analítica ni
+anuncios. Por eso pide el permiso de Internet. Sin conexión no pasa nada, y el aviso se puede apagar
+desde el menú con **Avisar si hay actualización**.
 
 ## Sonidos
 Grabaciones reales con licencia **CC0 (dominio público)** de Freesound, recortadas y normalizadas a OGG
@@ -89,12 +105,15 @@ Si no existe, el release se firma con la clave debug.
 
 ## Pruebas
 ```
-./gradlew testDebugUnitTest                        # tableros resolubles, fechas de las fiestas y contraste de los temas
+./gradlew testDebugUnitTest                        # tableros resolubles, fechas de las fiestas, contraste de los temas y versiones
 ./gradlew installDebug installDebugAndroidTest     # instala la app de pruebas en el celular
 adb shell am instrument -w com.gatitos.sudoku.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Las pruebas en el celular recorren el menú, las 4 dificultades, colocar gatitos bien y mal
 (vibración + gris), quedarse sin vidas, notas/deshacer/borrar/pista, ganar una partida y
-recorrer los 7 temas desde el ajuste (menú y tablero de cada uno).
+recorrer los 7 temas (menú y tablero de cada uno), el interruptor de temas, el aviso de actualización
+(con la API real y sin red) y que en la partida nada se corte ni se superponga.
+Para probar en horizontal se agrega `-e orientacion horizontal`; la letra grande se prueba con
+`adb shell settings put system font_scale 2.0` (y después volver a `1.0`).
 Guardan capturas en `/sdcard/Android/data/com.gatitos.sudoku.debug/files/capturas/`.

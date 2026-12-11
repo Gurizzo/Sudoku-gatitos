@@ -50,4 +50,16 @@ class TemasTest {
         assertEquals(7, Temas.todos.map { it.nombre }.toSet().size)
         assertEquals(8, OpcionDeTema.entries.size)
     }
+
+    @Test
+    fun elAjusteGuardadoSeMigraAAutomaticoOClasico() {
+        assertEquals(OpcionDeTema.AUTOMATICO, Temas.opcionGuardada(null))
+        assertEquals(OpcionDeTema.AUTOMATICO, Temas.opcionGuardada("AUTOMATICO"))
+        assertEquals(OpcionDeTema.CLASICO, Temas.opcionGuardada("CLASICO"))
+        // Fiestas fijas guardadas en la 1.1.0 pasan a Automático
+        OpcionDeTema.entries.filter { it.fiesta != null }.forEach {
+            assertEquals(OpcionDeTema.AUTOMATICO, Temas.opcionGuardada(it.name))
+        }
+        assertEquals(OpcionDeTema.AUTOMATICO, Temas.opcionGuardada("algo raro"))
+    }
 }
