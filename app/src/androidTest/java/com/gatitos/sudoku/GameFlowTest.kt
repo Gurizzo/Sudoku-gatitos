@@ -19,10 +19,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
+import android.content.pm.ActivityInfo
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 
 /** Pruebas que se ejecutan en el celular, tocando la app de verdad. */
 @RunWith(AndroidJUnit4::class)
@@ -33,6 +42,19 @@ class GameFlowTest {
 
     private val vm: GameViewModel
         get() = ViewModelProvider(rule.activity)[GameViewModel::class.java]
+
+    /** Con `-e orientacion horizontal` las pruebas corren con la pantalla acostada. */
+    @Before
+    fun elegirOrientacion() {
+        if (InstrumentationRegistry.getArguments().getString("orientacion") != "horizontal") return
+        rule.activityRule.scenario.onActivity {
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        rule.waitUntil(5_000) {
+            rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        }
+        rule.waitForIdle()
+    }
 
     // ------------------------------------------------------------ ayudas
 
@@ -67,7 +89,8 @@ class GameFlowTest {
         rule.onNodeWithText("Mostrar números en los gatitos", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Sonidos", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Vibrar al equivocarse", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("opcion_tema").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("opcion_temas_por_fiestas").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("opcion_actualizacion").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -246,15 +269,22 @@ class GameFlowTest {
         rule.waitUntil(20_000) { !vm.loading && vm.status == Status.PLAYING }
     }
 
+    /** Nombre corto de la configuración de pantalla, para las capturas: "vertical_letra1.0". */
+    private fun configuracion(): String {
+        val c = rule.activity.resources.configuration
+        val orientacion = if (c.orientation == Configuration.ORIENTATION_LANDSCAPE) "horizontal" else "vertical"
+        return "${orientacion}_letra${c.fontScale}"
+    }
+
     @Test
-    fun recorrerLosSieteTemasConElAjuste() {
+    fun recorrerLosSieteTemas() {
+        // Los temas de fiesta ya no se eligen en la interfaz: se fuerzan por código
         val opciones = listOf(OpcionDeTema.CLASICO) + OpcionDeTema.entries.filter { it.fiesta != null }
         val numerosAntes = vm.showNumbers
         if (!numerosAntes) rule.onNodeWithTag("opcion_numeros").performScrollTo().performClick()
         try {
             for (opcion in opciones) {
-                rule.onNodeWithTag("opcion_tema").performScrollTo().performClick()
-                rule.onNodeWithTag("tema_${opcion.name}").performClick()
+                rule.runOnUiThread { vm.temaForzado = opcion }
                 rule.waitForIdle()
 
                 val esperado = Temas.resolver(opcion, vm.fechaDeHoy)
@@ -277,34 +307,177 @@ class GameFlowTest {
                 rule.onNodeWithText("← Menú").performClick()
                 rule.waitForIdle()
             }
-
-            // Automático: sigue la fecha de hoy en Montevideo
-            rule.onNodeWithTag("opcion_tema").performScrollTo().performClick()
-            rule.onNodeWithTag("tema_AUTOMATICO").performClick()
-            rule.waitForIdle()
-            val hoy = CalendarioDeFiestas.hoyEnMontevideo()
-            assertEquals(Temas.resolver(OpcionDeTema.AUTOMATICO, hoy).nombre, vm.temaActivo.nombre)
-            Log.i("GatitosTest", "Automático el $hoy: ${vm.temaActivo.nombre}")
         } finally {
-            vm.elegirTema(OpcionDeTema.AUTOMATICO)
+            rule.runOnUiThread { vm.temaForzado = null }
             if (vm.showNumbers != numerosAntes) vm.toggleNumbers()
         }
     }
 
     @Test
-    fun elTemaElegidoQuedaGuardado() {
+    fun interruptorDeTemasPorFiestas() {
+        val antes = vm.temasPorFiestas
         try {
-            rule.onNodeWithTag("opcion_tema").performScrollTo().performClick()
-            rule.onNodeWithTag("tema_HALLOWEEN").performClick()
+            if (!vm.temasPorFiestas) rule.onNodeWithTag("opcion_temas_por_fiestas").performScrollTo().performClick()
             rule.waitForIdle()
+            val hoy = CalendarioDeFiestas.hoyEnMontevideo()
+            assertEquals(Temas.resolver(OpcionDeTema.AUTOMATICO, hoy).nombre, vm.temaActivo.nombre)
+            Log.i("GatitosTest", "Temas por fiestas encendido el $hoy: ${vm.temaActivo.nombre}")
+
+            // Apagado = Clásico, y queda guardado
+            rule.onNodeWithTag("opcion_temas_por_fiestas").performScrollTo().performClick()
+            rule.waitForIdle()
+            assertEquals(OpcionDeTema.CLASICO, vm.opcionDeTema)
+            assertEquals(Temas.clasico.nombre, vm.temaActivo.nombre)
             rule.activityRule.scenario.recreate()
             rule.waitForIdle()
-            assertEquals(OpcionDeTema.HALLOWEEN, vm.opcionDeTema)
-            // Un ViewModel nuevo (como al abrir la app de cero) lee lo guardado
-            val nuevo = GameViewModel(rule.activity.application)
-            assertEquals(OpcionDeTema.HALLOWEEN, nuevo.opcionDeTema)
+            assertEquals(OpcionDeTema.CLASICO, vm.opcionDeTema)
+            assertEquals(OpcionDeTema.CLASICO, GameViewModel(rule.activity.application).opcionDeTema)
         } finally {
-            vm.elegirTema(OpcionDeTema.AUTOMATICO)
+            if (vm.temasPorFiestas != antes) rule.runOnUiThread { vm.alternarTemasPorFiestas() }
+        }
+    }
+
+    @Test
+    fun unaFiestaFijaGuardadaPasaAAutomatico() {
+        val prefs = rule.activity.getSharedPreferences("gatitos", Context.MODE_PRIVATE)
+        val antes = prefs.getString("tema", null)
+        try {
+            // Así lo dejaba la 1.1.0 si se había elegido Halloween en el ajuste
+            prefs.edit().putString("tema", "HALLOWEEN").commit()
+            val nuevo = GameViewModel(rule.activity.application)
+            assertEquals(OpcionDeTema.AUTOMATICO, nuevo.opcionDeTema)
+            assertEquals("AUTOMATICO", prefs.getString("tema", null))
+        } finally {
+            prefs.edit().putString("tema", antes ?: "AUTOMATICO").commit()
+        }
+    }
+
+    @Test
+    fun avisoDeActualizacionConVersionInstaladaMasVieja() {
+        val instrumentacion = InstrumentationRegistry.getInstrumentation()
+        val versionReal = vm.versionInstalada
+        // Intercepta el navegador: se comprueba que "Descargar" lo abre, sin abrirlo de verdad
+        val navegador = instrumentacion.addMonitor(
+            IntentFilter(Intent.ACTION_VIEW).apply { addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https") }, null, true)
+        val navegadorSinCategoria = instrumentacion.addMonitor(
+            IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("https") }, null, true)
+        try {
+            rule.runOnUiThread {
+                vm.reiniciarAvisoParaPruebas()
+                vm.versionInstalada = "1.0.0"
+                vm.buscarActualizacion(forzar = true)
+            }
+            // Consulta real a la API de GitHub: el último Release es más nuevo que 1.0.0
+            rule.waitUntil(15_000) { vm.avisoDeVersion != null }
+            val aviso = vm.avisoDeVersion!!
+            Log.i("GatitosTest", "Aviso: ${aviso.etiqueta} -> ${aviso.pagina}")
+            rule.onNodeWithText("Hay una versión nueva: ${aviso.etiqueta}", substring = true).assertIsDisplayed()
+            capture("30_aviso_${configuracion()}")
+
+            rule.onNodeWithTag("boton_descargar").performClick()
+            rule.waitForIdle()
+            assertEquals(1, navegador.hits + navegadorSinCategoria.hits)
+
+            // "Ahora no": desaparece y no vuelve a avisar de esa misma versión
+            rule.onNodeWithTag("boton_ahora_no").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("aviso_actualizacion").assertDoesNotExist()
+            rule.runOnUiThread { vm.buscarActualizacion(forzar = true) }
+            SystemClock.sleep(6_000)
+            rule.waitForIdle()
+            assertEquals(null, vm.avisoDeVersion)
+
+            // Una vez por día: sin forzar, hoy ya no consulta
+            rule.runOnUiThread { vm.reiniciarAvisoParaPruebas(); vm.buscarActualizacion(forzar = true) }
+            rule.waitUntil(15_000) { vm.avisoDeVersion != null }
+            rule.runOnUiThread { vm.reiniciarAvisoParaPruebas(borrarFecha = false); vm.buscarActualizacion() }
+            SystemClock.sleep(6_000)
+            assertEquals(null, vm.avisoDeVersion)
+        } finally {
+            instrumentacion.removeMonitor(navegador)
+            instrumentacion.removeMonitor(navegadorSinCategoria)
+            rule.runOnUiThread {
+                vm.reiniciarAvisoParaPruebas()
+                vm.versionInstalada = versionReal
+            }
+        }
+    }
+
+    @Test
+    fun sinRedNoPasaNada() {
+        val versionReal = vm.versionInstalada
+        try {
+            rule.runOnUiThread {
+                vm.reiniciarAvisoParaPruebas()
+                vm.versionInstalada = "0.0.1"
+                vm.direccionDeConsulta = "https://127.0.0.1:1/releases/latest"
+                vm.buscarActualizacion(forzar = true)
+            }
+            SystemClock.sleep(3_000)
+            rule.waitForIdle()
+            assertEquals(null, vm.avisoDeVersion)
+            rule.onNodeWithTag("aviso_actualizacion").assertDoesNotExist()
+            // La app sigue respondiendo
+            startGame(Difficulty.FACIL)
+            assertTrue(vm.hasGame)
+        } finally {
+            rule.runOnUiThread {
+                vm.direccionDeConsulta = Actualizaciones.URL_ULTIMA_VERSION
+                vm.versionInstalada = versionReal
+                vm.reiniciarAvisoParaPruebas()
+            }
+        }
+    }
+
+    /**
+     * Comprueba que en la partida nada se corte ni se superponga, en la orientación y el tamaño de letra
+     * que tenga el dispositivo (se corre en vertical y horizontal, con letra normal y al máximo).
+     */
+    @Test
+    fun partidaSinCortesNiSuperposiciones() {
+        val numerosAntes = vm.showNumbers
+        if (!numerosAntes) rule.onNodeWithTag("opcion_numeros").performScrollTo().performClick()
+        try {
+            capture("20_menu_${configuracion()}")
+            startGame(Difficulty.MEDIO)
+            val bien = firstEmpty()
+            tapCell(bien); tapCat(vm.solutionAt(bien))
+            val mal = firstEmpty()
+            tapCell(mal); tapCat(wrongCats(mal).first())
+            rule.waitForIdle()
+            capture("21_partida_${configuracion()}")
+
+            val pantalla = rule.onRoot().getBoundsInRoot()
+            val barra = rule.onNodeWithText("← Menú").getBoundsInRoot()
+            val primeraCelda = rule.onNodeWithTag("cell_0").getBoundsInRoot()
+            val ultimaCelda = rule.onNodeWithTag("cell_80").getBoundsInRoot()
+            val acciones = listOf("Deshacer", "Borrar", "Notas: no", "Pista (3)").map { rule.onNodeWithText(it).getBoundsInRoot() }
+            val gatitos = (1..9).map { rule.onNodeWithTag("cat_$it").getBoundsInRoot() }
+            val horizontal = rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            Log.i("GatitosTest", "${configuracion()}: celda ${(primeraCelda.right - primeraCelda.left)}, gatito de la paleta ${(gatitos[0].right - gatitos[0].left)}")
+
+            val todo = listOf(barra, primeraCelda, ultimaCelda) + acciones + gatitos
+            todo.forEach {
+                assertTrue("Se sale de la pantalla: $it", it.left >= pantalla.left && it.right <= pantalla.right &&
+                    it.top >= pantalla.top && it.bottom <= pantalla.bottom)
+            }
+            if (horizontal) {
+                assertTrue("Acciones sobre el tablero", acciones.all { it.left >= ultimaCelda.right })
+            } else {
+                assertTrue("Barra sobre el tablero", barra.bottom <= primeraCelda.top + 1.dp)
+                assertTrue("Acciones sobre el tablero", acciones.all { it.top >= ultimaCelda.bottom })
+            }
+            assertTrue("Paleta sobre las acciones", gatitos.all { g -> acciones.all { a -> g.top >= a.bottom } })
+            // Los botones de acción no se pisan entre sí
+            acciones.zipWithNext().forEach { (a, b) -> assertTrue("Acciones superpuestas", a.right <= b.left) }
+            // Vertical: el tablero va casi de borde a borde (en la 1.1.0 tenía 12 dp de margen a cada lado).
+            // Horizontal: el tablero toma casi todo el alto.
+            val anchoDelTablero = ultimaCelda.right - primeraCelda.left
+            if (horizontal) assertTrue(anchoDelTablero >= (pantalla.bottom - pantalla.top) * 0.85f)
+            else assertTrue(anchoDelTablero >= pantalla.right - pantalla.left - 6.dp)
+        } finally {
+            if (vm.showNumbers != numerosAntes) vm.toggleNumbers()
+            rule.onNodeWithText("← Menú").performClick()
         }
     }
 }

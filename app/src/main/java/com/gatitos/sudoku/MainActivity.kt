@@ -41,6 +41,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 
 private fun vibrate(context: Context) {
     val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -63,7 +73,12 @@ class MainActivity : ComponentActivity() {
 
             // Al volver a la app se revisa la fecha, por si empezó o terminó una fiesta
             val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-            LaunchedEffect(ciclo) { if (ciclo == Lifecycle.State.RESUMED) vm.actualizarFecha() }
+            LaunchedEffect(ciclo) {
+                if (ciclo == Lifecycle.State.RESUMED) {
+                    vm.actualizarFecha()
+                    vm.buscarActualizacion()
+                }
+            }
 
             val tema = vm.temaActivo
             LaunchedEffect(tema.oscuro) {
@@ -96,12 +111,16 @@ class MainActivity : ComponentActivity() {
 fun MenuScreen(vm: GameViewModel) {
     val tema = LocalTema.current
     // Centrado si entra, con desplazamiento vertical si la pantalla es baja
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
+            vm.avisoDeVersion?.let { aviso ->
+                AvisoDeActualizacion(aviso, onDescartar = vm::descartarAviso)
+                Spacer(Modifier.height(16.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) {
                 tema.gatitosDelTitulo.forEach { CatFace(it, Modifier.size(84.dp)) }
             }
@@ -119,7 +138,7 @@ fun MenuScreen(vm: GameViewModel) {
             if (vm.hasGame && vm.status == Status.PLAYING) {
                 Button(
                     onClick = vm::continueGame,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                     shape = RoundedCornerShape(18.dp),
                 ) { Text("Continuar (${vm.difficulty.label})", fontSize = 18.sp) }
                 Spacer(Modifier.height(18.dp))
@@ -131,7 +150,7 @@ fun MenuScreen(vm: GameViewModel) {
                 val best = vm.bestTime(d)
                 OutlinedButton(
                     onClick = { vm.newGame(d) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).height(56.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).heightIn(min = 56.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = tema.superficie),
                     border = BorderStroke(1.dp, tema.bordeBoton),
@@ -145,7 +164,8 @@ fun MenuScreen(vm: GameViewModel) {
             Option("🔢  Mostrar números en los gatitos", vm.showNumbers, "opcion_numeros", vm::toggleNumbers)
             Option("🔊  Sonidos (ronroneo, gruñido, maullido)", vm.soundOn, "opcion_sonido", vm::toggleSound)
             Option("📳  Vibrar al equivocarse", vm.vibrationOn, "opcion_vibracion", vm::toggleVibration)
-            SelectorDeTema(vm)
+            Option("🎨  Temas por fiestas", vm.temasPorFiestas, "opcion_temas_por_fiestas", vm::alternarTemasPorFiestas)
+            Option("🔔  Avisar si hay actualización", vm.avisarActualizaciones, "opcion_actualizacion", vm::alternarAvisoDeActualizacion)
         }
     }
 }
@@ -158,40 +178,48 @@ private fun Option(label: String, checked: Boolean, tag: String, onToggle: () ->
     }
 }
 
-/** Ajuste "Tema": Automático (según la fecha en Montevideo), Clásico o una fiesta fija. */
+/** Aviso discreto de versión nueva, arriba del menú. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectorDeTema(vm: GameViewModel) {
+private fun AvisoDeActualizacion(aviso: AvisoDeVersion, onDescartar: () -> Unit) {
     val tema = LocalTema.current
-    var abierto by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text("🎨  Tema", color = tema.sobreFondo)
-        Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            OutlinedButton(
-                onClick = { abierto = true },
-                modifier = Modifier.fillMaxWidth().testTag("opcion_tema"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = tema.superficie),
-                border = BorderStroke(1.dp, tema.bordeBoton),
-            ) {
-                val texto = if (vm.opcionDeTema == OpcionDeTema.AUTOMATICO) "Automático · ${tema.nombre}"
-                else vm.opcionDeTema.etiqueta
-                Text(texto, color = tema.sobreSuperficie, modifier = Modifier.weight(1f))
-                Text("▾", color = tema.sobreSuperficie)
+    val contexto = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().testTag("aviso_actualizacion")
+            .clip(RoundedCornerShape(16.dp))
+            .background(tema.superficie)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text("✨ Hay una versión nueva: ${aviso.etiqueta}", color = tema.sobreSuperficie, fontWeight = FontWeight.SemiBold)
+        // FlowRow: si la letra es muy grande, los botones bajan de línea en vez de cortarse
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            TextButton(onClick = onDescartar, modifier = Modifier.testTag("boton_ahora_no")) {
+                Text("Ahora no", color = tema.sobreSuperficie)
             }
-            DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
-                OpcionDeTema.entries.forEach { opcion ->
-                    DropdownMenuItem(
-                        text = { Text(opcion.etiqueta + if (opcion == vm.opcionDeTema) "  ✓" else "") },
-                        onClick = {
-                            vm.elegirTema(opcion)
-                            abierto = false
-                        },
-                        modifier = Modifier.testTag("tema_${opcion.name}"),
-                    )
-                }
-            }
+            Button(
+                onClick = {
+                    runCatching {
+                        contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(aviso.pagina)))
+                    }
+                },
+                modifier = Modifier.testTag("boton_descargar"),
+            ) { Text("Descargar") }
         }
     }
+}
+
+/**
+ * Tamaño de letra que respeta la letra del sistema hasta [escalaMaxima]. Se usa en la partida,
+ * donde el espacio es fijo: con la letra al máximo el texto crece, pero sin cortarse ni superponerse.
+ */
+@Composable
+private fun letraAcotada(base: Float, escalaMaxima: Float = 1.3f): TextUnit {
+    val escala = LocalDensity.current.fontScale
+    return (base * minOf(escala, escalaMaxima) / escala).sp
 }
 
 // ---------------------------------------------------------------- Juego
@@ -222,40 +250,44 @@ fun GameScreen(vm: GameViewModel) {
         for (x in listOf(22f, -22f, 16f, -16f, 8f, -8f, 0f)) shake.animateTo(x, tween(35))
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        // Barra superior
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = vm::goMenu) { Text("← Menú", color = tema.sobreFondo, fontSize = 16.sp) }
-            Spacer(Modifier.weight(1f))
-            Text(vm.difficulty.label, fontWeight = FontWeight.Bold, color = tema.titulo, fontSize = 18.sp)
-            Spacer(Modifier.weight(1f))
-            Text("⏱ ${formatTime(vm.seconds)}", color = tema.sobreFondo, fontSize = 16.sp)
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
-            Text("Vidas: ", color = tema.sobreFondo)
-            repeat(MAX_MISTAKES) { i ->
-                Text(if (i < MAX_MISTAKES - vm.mistakes) "❤️" else "🤍")
-            }
-        }
-
-        if (vm.loading) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text("Reuniendo a los gatitos…", color = tema.sobreFondo)
+    // Prioridad: el tablero lo más grande posible, casi de borde a borde (2 dp de margen)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 2.dp)) {
+        val horizontal = maxWidth > maxHeight * 1.1f
+        if (horizontal) {
+            // Horizontal o tablet acostada: el tablero ocupa todo el alto y los controles van al costado
+            val lado = minOf(maxHeight, maxWidth * 0.6f)
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                ZonaDelTablero(vm, Modifier.size(lado), shake.value)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    BarraSuperior(vm)
+                    if (!vm.loading) {
+                        Spacer(Modifier.weight(0.2f))
+                        Actions(vm)
+                        Spacer(Modifier.height(8.dp))
+                        Palette(vm, Modifier.weight(1f).fillMaxWidth())
+                    }
                 }
             }
-            return@Column
+        } else {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                BarraSuperior(vm)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    // Lo mínimo que necesitan abajo los botones y una fila de gatitos
+                    val reservaAbajo = 84.dp + maxWidth / 9 + 36.dp
+                    val lado = minOf(maxWidth, maxHeight - reservaAbajo).coerceAtLeast(maxWidth * 0.6f).coerceAtMost(maxHeight)
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ZonaDelTablero(vm, Modifier.size(lado), shake.value)
+                        if (!vm.loading) {
+                            Spacer(Modifier.height(8.dp))
+                            Actions(vm)
+                            Spacer(Modifier.height(6.dp))
+                            Palette(vm, Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
+                }
+            }
         }
-
-        Spacer(Modifier.height(4.dp))
-        Board(vm, Modifier.fillMaxWidth().aspectRatio(1f), shakeX = { shake.value })
-        Spacer(Modifier.weight(1f))
-        Actions(vm)
-        Spacer(Modifier.height(10.dp))
-        Palette(vm)
-        Spacer(Modifier.height(8.dp))
     }
 
     when (vm.status) {
@@ -289,12 +321,57 @@ fun GameScreen(vm: GameViewModel) {
     }
 }
 
+/** Barra de arriba en una sola fila (Menú, dificultad, vidas y tiempo), para dejarle más alto al tablero. */
+@Composable
+private fun BarraSuperior(vm: GameViewModel) {
+    val tema = LocalTema.current
+    val letra = letraAcotada(16f, 1.3f)
+    Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = vm::goMenu,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        ) { Text("← Menú", color = tema.sobreFondo, fontSize = letra, maxLines = 1) }
+        Text(vm.difficulty.label, fontWeight = FontWeight.Bold, color = tema.titulo, fontSize = letra, maxLines = 1,
+            textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        Text(
+            (0 until MAX_MISTAKES).joinToString("") { i -> if (i < MAX_MISTAKES - vm.mistakes) "❤️" else "🤍" },
+            fontSize = letraAcotada(13f, 1.3f), maxLines = 1,
+            modifier = Modifier.testTag("vidas").semantics { contentDescription = "Vidas: ${MAX_MISTAKES - vm.mistakes}" },
+        )
+        Spacer(Modifier.width(10.dp))
+        Text("⏱ ${formatTime(vm.seconds)}", color = tema.sobreFondo, fontSize = letra, maxLines = 1,
+            modifier = Modifier.padding(end = 6.dp))
+    }
+}
+
+/** El tablero, o la espera mientras se genera. */
+@Composable
+private fun ZonaDelTablero(vm: GameViewModel, modifier: Modifier, sacudida: Float) {
+    if (vm.loading) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(12.dp))
+                Text("Reuniendo a los gatitos…", color = LocalTema.current.sobreFondo)
+            }
+        }
+    } else {
+        Board(vm, modifier, shakeX = { sacudida })
+    }
+}
+
 @Composable
 fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
     val tema = LocalTema.current
     val sel = vm.selected
     val selValue = if (sel >= 0) vm.board[sel] else 0
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(tema.superficie)) {
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(4.dp)).background(tema.superficie)) {
+        val celda = maxWidth / 9
+        // Tamaños atados a la celda (no a la letra del sistema), para que siempre entren
+        val densidad = LocalDensity.current
+        val letraDelNumero = with(densidad) { (celda * 0.46f).toSp() }
+        val letraDeLaCruz = with(densidad) { (celda * 0.26f).toSp() }
+        val contorno = with(densidad) { (celda * 0.07f).toPx() }
         Column(Modifier.fillMaxSize()) {
             for (r in 0 until 9) {
                 Row(Modifier.weight(1f)) {
@@ -316,12 +393,15 @@ fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (v != 0) {
-                                CatFace(v, Modifier.fillMaxSize().padding(2.dp), gray = vm.isWrong(i))
-                                if (vm.isWrong(i)) Text("✕", color = Color(0xFFD32F2F), fontSize = 10.sp,
+                                CatFace(v, Modifier.fillMaxSize().padding(0.5.dp), gray = vm.isWrong(i))
+                                if (vm.isWrong(i)) Text("✕", color = Color(0xFFD32F2F), fontSize = letraDeLaCruz,
+                                    fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp))
-                                if (vm.showNumbers) Text("$v", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                if (vm.showNumbers) NumeroConContorno(
+                                    "$v", letraDelNumero, contorno, fondo = bg,
                                     color = if (vm.fixed[i]) tema.sobreSuperficie else tema.numeroColocado,
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp))
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 1.dp),
+                                )
                                 if (!vm.fixed[i] && !vm.isWrong(i)) Box(
                                     Modifier.align(Alignment.BottomStart).padding(2.dp).size(4.dp)
                                         .clip(RoundedCornerShape(2.dp)).background(tema.acento)
@@ -339,12 +419,25 @@ fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
             val step = size.width / 9
             for (k in 0..9) {
                 val thick = k % 3 == 0
-                val w = if (thick) 2.5.dp.toPx() else 0.7.dp.toPx()
+                val w = if (thick) 2.dp.toPx() else 0.6.dp.toPx()
                 val col = if (thick) tema.lineaGruesa else tema.lineaFina
                 drawLine(col, Offset(k * step, 0f), Offset(k * step, size.height), w)
                 drawLine(col, Offset(0f, k * step), Offset(size.width, k * step), w)
             }
         }
+    }
+}
+
+/**
+ * Número dibujado dos veces: primero un contorno grueso del color de la celda y encima el número.
+ * Así se lee sobre cualquier gatito, con el mismo contraste que contra la celda (TemasTest).
+ */
+@Composable
+private fun NumeroConContorno(texto: String, letra: TextUnit, contorno: Float, fondo: Color, color: Color, modifier: Modifier) {
+    val estilo = TextStyle(fontSize = letra, fontWeight = FontWeight.ExtraBold, lineHeight = letra)
+    Box(modifier) {
+        Text(texto, style = estilo.copy(color = fondo, drawStyle = Stroke(width = contorno, join = StrokeJoin.Round)))
+        Text(texto, style = estilo.copy(color = color))
     }
 }
 
@@ -383,36 +476,61 @@ private fun ActionButton(icon: String, label: String, active: Boolean = false, e
             .background(if (active) tema.primario else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
             .alpha(if (enabled) 1f else 0.4f)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(icon, fontSize = 22.sp)
-        Text(label, fontSize = 12.sp, color = if (active) tema.sobrePrimario else tema.sobreFondo)
+        Text(icon, fontSize = letraAcotada(28f, 1f))
+        Text(label, fontSize = letraAcotada(14f), maxLines = 1, color = if (active) tema.sobrePrimario else tema.sobreFondo)
     }
 }
 
+/**
+ * Paleta de gatitos que usa el espacio libre: 3, 5 o 9 por fila, la opción que deje los gatitos
+ * más grandes sin pasarse del alto disponible. Cada gatito mide como mucho 96 dp.
+ */
 @Composable
-private fun Palette(vm: GameViewModel) {
+private fun Palette(vm: GameViewModel, modifier: Modifier) {
     val tema = LocalTema.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (v in 1..9) {
-            val left = 9 - vm.placedCount(v)
-            val done = left <= 0
-            Column(
-                Modifier.weight(1f)
-                    .testTag("cat_$v")
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tema.superficie)
-                    .clickable(enabled = !done) { vm.input(v) }
-                    .alpha(if (done) 0.25f else 1f)
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CatFace(v, Modifier.fillMaxWidth().aspectRatio(1f).padding(horizontal = 2.dp))
-                Text(
-                    if (vm.showNumbers) "$v·$left" else "$left",
-                    fontSize = 11.sp, color = tema.textoSecundario,
-                )
+    val separacion = 4.dp
+    val densidad = LocalDensity.current
+    // El contador va atado al tamaño del gatito (como los números del tablero), así el alto se calcula exacto
+    fun letraDelContador(lado: Dp) = minOf(lado * 0.24f, 20.dp)
+    BoxWithConstraints(modifier, contentAlignment = Alignment.BottomCenter) {
+        // Para 3, 5 o 9 por fila: el gatito más grande que entra a lo ancho y a lo alto (máximo 96 dp).
+        // Alto de cada fila = lado + texto (lado × 0.24 × 1.35) + 10 dp de relleno.
+        fun ladoDelGatito(columnas: Int): Dp {
+            val filas = (9 + columnas - 1) / columnas
+            val porAncho = (maxWidth - separacion * (columnas - 1)) / columnas
+            val porAlto = ((maxHeight - separacion * (filas - 1)) / filas - 10.dp) / 1.324f
+            return minOf(porAncho, porAlto, 96.dp)
+        }
+        val columnas = listOf(9, 5, 3).maxBy { ladoDelGatito(it) }
+        val lado = ladoDelGatito(columnas).coerceAtLeast(24.dp)
+        val letra = with(densidad) { letraDelContador(lado).toSp() }
+        Column(verticalArrangement = Arrangement.spacedBy(separacion), horizontalAlignment = Alignment.CenterHorizontally) {
+            (1..9).chunked(columnas).forEach { fila ->
+                Row(horizontalArrangement = Arrangement.spacedBy(separacion)) {
+                    for (v in fila) {
+                        val left = 9 - vm.placedCount(v)
+                        val done = left <= 0
+                        Column(
+                            Modifier.width(lado)
+                                .testTag("cat_$v")
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tema.superficie)
+                                .clickable(enabled = !done) { vm.input(v) }
+                                .alpha(if (done) 0.25f else 1f)
+                                .padding(vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CatFace(v, Modifier.fillMaxWidth().aspectRatio(1f).padding(horizontal = 2.dp))
+                            Text(
+                                if (vm.showNumbers) "$v·$left" else "$left",
+                                fontSize = letra, lineHeight = letra * 1.2f, maxLines = 1, color = tema.textoSecundario,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

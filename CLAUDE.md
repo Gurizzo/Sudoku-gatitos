@@ -26,6 +26,10 @@ adb shell am instrument -w -r com.gatitos.sudoku.debug.test/androidx.test.runner
 - `DemoRecording` solo corre con `-e demo true`: juega sola con el tema navideño para grabar `docs/demo.gif`
   (`adb shell screenrecord --size 720x1600`, después recortar con ffmpeg, sacar las barras del sistema
   y revisar cada cuadro: sin pantalla de inicio, notificaciones ni datos personales).
+- Horizontal: el Xiaomi ignora `settings put system user_rotation`; las pruebas giran la pantalla solas si se
+  pasa `-e orientacion horizontal` al `am instrument`. Letra grande: `adb shell settings put system font_scale 2.0`.
+  Al terminar, dejar siempre `font_scale 1.0`, `user_rotation 0` y `accelerometer_rotation 0`.
+- `partidaSinCortesNiSuperposiciones` loguea (tag `GatitosTest`) el tamaño de la celda y de la paleta en dp.
 
 ## Firma
 `keystore.properties` en la raíz (gitignored) apunta a la clave `.jks`, que está fuera del repo.
@@ -35,7 +39,8 @@ Nunca commitear ni imprimir sus contraseñas. Sin ese archivo, el release se fir
 | Archivo | Qué hace |
 |---|---|
 | `SudokuGenerator.kt` | Genera tableros aleatorios con solución única (Fácil y Medio sin adivinar) |
-| `GameViewModel.kt` | Estado de la partida, récords, ajustes (sonido, vibración, números, tema) en SharedPreferences |
+| `GameViewModel.kt` | Estado de la partida, récords, ajustes (sonido, vibración, números, temas por fiestas, aviso de actualización) en SharedPreferences |
+| `Actualizaciones.kt` | Consulta la última versión en la API de GitHub (HttpURLConnection) y compara versiones |
 | `MainActivity.kt` | Pantallas de menú y partida en Compose; toma los colores de `LocalTema` |
 | `CatFace.kt` | Dibuja los 9 gatitos con Canvas |
 | `CatSounds.kt` | Ronroneo, gruñido y maullido (`res/raw/*.ogg`, CC0) |
@@ -54,6 +59,15 @@ Nunca commitear ni imprimir sus contraseñas. Sin ese archivo, el release se fir
   Van en los costados o en huecos libres para no tapar textos.
 - Todos los temas deben pasar `TemasTest`: contraste ≥ 4.5 para textos y números sobre cada celda.
   Por eso el número colocado del tema Clásico pasó de `C2185B` a `9C1048`.
+- **Tema**: solo el interruptor "Temas por fiestas" (encendido = Automático, apagado = Clásico). Una fiesta fija
+  guardada en versiones viejas se migra a Automático (`Temas.opcionGuardada`). Pruebas y demo fuerzan un tema
+  con `vm.temaForzado`.
+- **Tablero primero**: en vertical ocupa todo el ancho (2 dp de margen) y lo limita el ancho de la pantalla;
+  en horizontal toma todo el alto y los controles van a la derecha. La orientación es libre.
+  La letra de la partida crece como mucho ×1.3 (`letraAcotada`) y los números del tablero y la paleta van
+  atados al tamaño de la celda, para que la letra del sistema al máximo no rompa el tablero.
+- **Aviso de actualización**: una consulta por día como mucho, en segundo plano, timeout de 5 s y silencio ante
+  cualquier error. "Ahora no" descarta solo esa versión. Sin analítica: solo se lee `tag_name` y `html_url`.
 - Nombres nuevos en español; el código existente en inglés (`GameViewModel`, `CatFace`…) no se renombra.
 
 ## Publicar una versión
@@ -62,4 +76,4 @@ Nunca commitear ni imprimir sus contraseñas. Sin ese archivo, el release se fir
 3. `assembleRelease` y crear el Release con la APK `SudokuGatitos-X.Y.Z-release.apk`.
 
 ## Pendientes
-- Nada abierto por ahora.
+- No se probó en emulador (sin aceleración en esta PC): todo se prueba en el celular por USB.

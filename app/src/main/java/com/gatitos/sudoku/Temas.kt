@@ -255,6 +255,13 @@ object Temas {
     val todos: List<TemaVisual> get() = listOf(clasico) + Fiesta.entries.map(::deFiesta)
 
     /** El tema que corresponde a lo elegido en el ajuste, el día [fecha] (en Montevideo). */
+    /**
+     * El ajuste guardado se reduce a "Temas por fiestas" encendido (Automático) o apagado (Clásico).
+     * Si alguien tenía guardada una fiesta fija de la versión 1.1.0, pasa a Automático.
+     */
+    fun opcionGuardada(valor: String?): OpcionDeTema =
+        if (valor == OpcionDeTema.CLASICO.name) OpcionDeTema.CLASICO else OpcionDeTema.AUTOMATICO
+
     fun resolver(opcion: OpcionDeTema, fecha: LocalDate): TemaVisual = when (opcion) {
         OpcionDeTema.AUTOMATICO -> CalendarioDeFiestas.fiestaDelDia(fecha)?.let(::deFiesta) ?: clasico
         OpcionDeTema.CLASICO -> clasico

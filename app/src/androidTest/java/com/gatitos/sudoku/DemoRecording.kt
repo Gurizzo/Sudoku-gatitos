@@ -52,12 +52,11 @@ class DemoRecording {
     @Test
     fun demo() {
         // El GIF muestra el tema navideño; al final se vuelve a lo que estaba elegido
-        val temaAntes = vm.opcionDeTema
-        vm.elegirTema(OpcionDeTema.NAVIDAD)
+        rule.runOnUiThread { vm.temaForzado = OpcionDeTema.NAVIDAD }
         try {
             jugarDemo()
         } finally {
-            vm.elegirTema(temaAntes)
+            rule.runOnUiThread { vm.temaForzado = null }
         }
     }
 
