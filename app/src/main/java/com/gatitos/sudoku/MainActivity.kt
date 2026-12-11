@@ -2,14 +2,18 @@ package com.gatitos.sudoku
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,34 +52,36 @@ private fun vibrate(context: Context) {
     vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 60, 50, 90), -1))
 }
 
-private val Fondo = Color(0xFFFFF6EE)
-private val Rosa = Color(0xFFF48FB1)
-private val RosaOscuro = Color(0xFFC2185B)
-private val Cafe = Color(0xFF5A4A42)
-private val Linea = Color(0xFF8D6E63)
-
-private val colores = lightColorScheme(
-    primary = RosaOscuro,
-    onPrimary = Color.White,
-    secondary = Rosa,
-    background = Fondo,
-    surface = Color.White,
-    onSurface = Cafe,
-    onBackground = Cafe,
-)
+// Los colores que antes estaban fijos acá ahora son el tema clásico (Temas.kt).
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = colores) {
-                val vm: GameViewModel = viewModel()
-                Surface(Modifier.fillMaxSize(), color = Fondo) {
-                    Box(Modifier.safeDrawingPadding()) {
-                        when (vm.screen) {
-                            Screen.MENU -> MenuScreen(vm)
-                            Screen.GAME -> GameScreen(vm)
+            val vm: GameViewModel = viewModel()
+
+            // Al volver a la app se revisa la fecha, por si empezó o terminó una fiesta
+            val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            LaunchedEffect(ciclo) { if (ciclo == Lifecycle.State.RESUMED) vm.actualizarFecha() }
+
+            val tema = vm.temaActivo
+            LaunchedEffect(tema.oscuro) {
+                val transparente = android.graphics.Color.TRANSPARENT
+                val estilo = if (tema.oscuro) SystemBarStyle.dark(transparente)
+                else SystemBarStyle.light(transparente, transparente)
+                enableEdgeToEdge(statusBarStyle = estilo, navigationBarStyle = estilo)
+            }
+
+            CompositionLocalProvider(LocalTema provides tema) {
+                MaterialTheme(colorScheme = tema.esquemaDeColores()) {
+                    Surface(Modifier.fillMaxSize(), color = tema.fondo) {
+                        FondoDecorado(tema.decoracion, Modifier.fillMaxSize(), enPartida = vm.screen == Screen.GAME)
+                        Box(Modifier.safeDrawingPadding()) {
+                            when (vm.screen) {
+                                Screen.MENU -> MenuScreen(vm)
+                                Screen.GAME -> GameScreen(vm)
+                            }
                         }
                     }
                 }
@@ -88,55 +94,103 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MenuScreen(vm: GameViewModel) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) {
-            listOf(3, 1, 5).forEach { CatFace(it, Modifier.size(84.dp)) }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text("Sudoku Gatitos", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = RosaOscuro)
-        Text("Sin anuncios, solo michis 🐾", color = Cafe)
-        Spacer(Modifier.height(28.dp))
-
-        if (vm.hasGame && vm.status == Status.PLAYING) {
-            Button(
-                onClick = vm::continueGame,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(18.dp),
-            ) { Text("Continuar (${vm.difficulty.label})", fontSize = 18.sp) }
-            Spacer(Modifier.height(18.dp))
-        }
-
-        Text("Elige la dificultad", fontWeight = FontWeight.SemiBold, color = Cafe)
-        Spacer(Modifier.height(8.dp))
-        Difficulty.entries.forEach { d ->
-            val best = vm.bestTime(d)
-            OutlinedButton(
-                onClick = { vm.newGame(d) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).height(56.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-            ) {
-                Text("${d.emoji}  ${d.label}", fontSize = 18.sp, color = Cafe, modifier = Modifier.weight(1f))
-                if (best >= 0) Text("🏆 ${formatTime(best)}", color = Linea, fontSize = 14.sp)
+    val tema = LocalTema.current
+    // Centrado si entra, con desplazamiento vertical si la pantalla es baja
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) {
+                tema.gatitosDelTitulo.forEach { CatFace(it, Modifier.size(84.dp)) }
             }
-        }
+            Spacer(Modifier.height(12.dp))
+            Text("Sudoku Gatitos", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = tema.titulo)
+            Text("Sin anuncios, solo michis 🐾", color = tema.sobreFondo)
+            if (tema.nombre != Temas.clasico.nombre) {
+                Text(
+                    "Tema: ${tema.nombre}", color = tema.sobreFondo, fontSize = 13.sp,
+                    modifier = Modifier.testTag("nombre_tema"),
+                )
+            }
+            Spacer(Modifier.height(28.dp))
 
-        Spacer(Modifier.height(20.dp))
-        Option("🔢  Mostrar números en los gatitos", vm.showNumbers, "opcion_numeros", vm::toggleNumbers)
-        Option("🔊  Sonidos (ronroneo, gruñido, maullido)", vm.soundOn, "opcion_sonido", vm::toggleSound)
-        Option("📳  Vibrar al equivocarse", vm.vibrationOn, "opcion_vibracion", vm::toggleVibration)
+            if (vm.hasGame && vm.status == Status.PLAYING) {
+                Button(
+                    onClick = vm::continueGame,
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) { Text("Continuar (${vm.difficulty.label})", fontSize = 18.sp) }
+                Spacer(Modifier.height(18.dp))
+            }
+
+            Text("Elige la dificultad", fontWeight = FontWeight.SemiBold, color = tema.sobreFondo)
+            Spacer(Modifier.height(8.dp))
+            Difficulty.entries.forEach { d ->
+                val best = vm.bestTime(d)
+                OutlinedButton(
+                    onClick = { vm.newGame(d) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).height(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = tema.superficie),
+                    border = BorderStroke(1.dp, tema.bordeBoton),
+                ) {
+                    Text("${d.emoji}  ${d.label}", fontSize = 18.sp, color = tema.sobreSuperficie, modifier = Modifier.weight(1f))
+                    if (best >= 0) Text("🏆 ${formatTime(best)}", color = tema.textoSecundario, fontSize = 14.sp)
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Option("🔢  Mostrar números en los gatitos", vm.showNumbers, "opcion_numeros", vm::toggleNumbers)
+            Option("🔊  Sonidos (ronroneo, gruñido, maullido)", vm.soundOn, "opcion_sonido", vm::toggleSound)
+            Option("📳  Vibrar al equivocarse", vm.vibrationOn, "opcion_vibracion", vm::toggleVibration)
+            SelectorDeTema(vm)
+        }
     }
 }
 
 @Composable
 private fun Option(label: String, checked: Boolean, tag: String, onToggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Cafe, modifier = Modifier.weight(1f))
+        Text(label, color = LocalTema.current.sobreFondo, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = { onToggle() }, modifier = Modifier.testTag(tag))
+    }
+}
+
+/** Ajuste "Tema": Automático (según la fecha en Montevideo), Clásico o una fiesta fija. */
+@Composable
+private fun SelectorDeTema(vm: GameViewModel) {
+    val tema = LocalTema.current
+    var abierto by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Text("🎨  Tema", color = tema.sobreFondo)
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            OutlinedButton(
+                onClick = { abierto = true },
+                modifier = Modifier.fillMaxWidth().testTag("opcion_tema"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = tema.superficie),
+                border = BorderStroke(1.dp, tema.bordeBoton),
+            ) {
+                val texto = if (vm.opcionDeTema == OpcionDeTema.AUTOMATICO) "Automático · ${tema.nombre}"
+                else vm.opcionDeTema.etiqueta
+                Text(texto, color = tema.sobreSuperficie, modifier = Modifier.weight(1f))
+                Text("▾", color = tema.sobreSuperficie)
+            }
+            DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+                OpcionDeTema.entries.forEach { opcion ->
+                    DropdownMenuItem(
+                        text = { Text(opcion.etiqueta + if (opcion == vm.opcionDeTema) "  ✓" else "") },
+                        onClick = {
+                            vm.elegirTema(opcion)
+                            abierto = false
+                        },
+                        modifier = Modifier.testTag("tema_${opcion.name}"),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -145,6 +199,7 @@ private fun Option(label: String, checked: Boolean, tag: String, onToggle: () ->
 @Composable
 fun GameScreen(vm: GameViewModel) {
     BackHandler { vm.goMenu() }
+    val tema = LocalTema.current
 
     // Cronómetro: solo corre con la app en primer plano
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -170,14 +225,14 @@ fun GameScreen(vm: GameViewModel) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         // Barra superior
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = vm::goMenu) { Text("← Menú", color = Cafe, fontSize = 16.sp) }
+            TextButton(onClick = vm::goMenu) { Text("← Menú", color = tema.sobreFondo, fontSize = 16.sp) }
             Spacer(Modifier.weight(1f))
-            Text(vm.difficulty.label, fontWeight = FontWeight.Bold, color = RosaOscuro, fontSize = 18.sp)
+            Text(vm.difficulty.label, fontWeight = FontWeight.Bold, color = tema.titulo, fontSize = 18.sp)
             Spacer(Modifier.weight(1f))
-            Text("⏱ ${formatTime(vm.seconds)}", color = Cafe, fontSize = 16.sp)
+            Text("⏱ ${formatTime(vm.seconds)}", color = tema.sobreFondo, fontSize = 16.sp)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
-            Text("Vidas: ", color = Cafe)
+            Text("Vidas: ", color = tema.sobreFondo)
             repeat(MAX_MISTAKES) { i ->
                 Text(if (i < MAX_MISTAKES - vm.mistakes) "❤️" else "🤍")
             }
@@ -188,7 +243,7 @@ fun GameScreen(vm: GameViewModel) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(12.dp))
-                    Text("Reuniendo a los gatitos…", color = Cafe)
+                    Text("Reuniendo a los gatitos…", color = tema.sobreFondo)
                 }
             }
             return@Column
@@ -236,9 +291,10 @@ fun GameScreen(vm: GameViewModel) {
 
 @Composable
 fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
+    val tema = LocalTema.current
     val sel = vm.selected
     val selValue = if (sel >= 0) vm.board[sel] else 0
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color.White)) {
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(tema.superficie)) {
         Column(Modifier.fillMaxSize()) {
             for (r in 0 until 9) {
                 Row(Modifier.weight(1f)) {
@@ -248,11 +304,11 @@ fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
                         val related = sel >= 0 && (sel / 9 == r || sel % 9 == c ||
                             (sel / 27 == r / 3 && sel % 9 / 3 == c / 3))
                         val bg = when {
-                            i == sel -> Color(0xFFF8BBD0)
-                            vm.isWrong(i) -> Color(0xFFECE7E4)
-                            v != 0 && v == selValue -> Color(0xFFFCE4EC)
-                            related -> Color(0xFFFFF0F5)
-                            else -> Color.White
+                            i == sel -> tema.celdaSeleccionada
+                            vm.isWrong(i) -> tema.celdaError
+                            v != 0 && v == selValue -> tema.celdaMismoGatito
+                            related -> tema.celdaRelacionada
+                            else -> tema.superficie
                         }
                         Box(
                             Modifier.weight(1f).fillMaxHeight().testTag("cell_$i").background(bg).clickable { vm.select(i) }
@@ -264,11 +320,11 @@ fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
                                 if (vm.isWrong(i)) Text("✕", color = Color(0xFFD32F2F), fontSize = 10.sp,
                                     modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp))
                                 if (vm.showNumbers) Text("$v", fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                                    color = if (vm.fixed[i]) Cafe else RosaOscuro,
+                                    color = if (vm.fixed[i]) tema.sobreSuperficie else tema.numeroColocado,
                                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp))
                                 if (!vm.fixed[i] && !vm.isWrong(i)) Box(
                                     Modifier.align(Alignment.BottomStart).padding(2.dp).size(4.dp)
-                                        .clip(RoundedCornerShape(2.dp)).background(Rosa)
+                                        .clip(RoundedCornerShape(2.dp)).background(tema.acento)
                                 )
                             } else if (vm.notes[i].isNotEmpty()) {
                                 Notes(vm.notes[i])
@@ -284,7 +340,7 @@ fun Board(vm: GameViewModel, modifier: Modifier, shakeX: () -> Float = { 0f }) {
             for (k in 0..9) {
                 val thick = k % 3 == 0
                 val w = if (thick) 2.5.dp.toPx() else 0.7.dp.toPx()
-                val col = if (thick) Linea else Color(0xFFD7CCC8)
+                val col = if (thick) tema.lineaGruesa else tema.lineaFina
                 drawLine(col, Offset(k * step, 0f), Offset(k * step, size.height), w)
                 drawLine(col, Offset(0f, k * step), Offset(size.width, k * step), w)
             }
@@ -299,7 +355,8 @@ private fun Notes(notes: Set<Int>) {
             for (c in 0 until 3) {
                 val v = r * 3 + c + 1
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (v in notes) CatFace(v, Modifier.fillMaxSize())
+                    // En las notas los gatitos son muy chicos: sin accesorio para que se distingan
+                    if (v in notes) CatFace(v, Modifier.fillMaxSize(), accesorio = null)
                 }
             }
         }
@@ -320,21 +377,23 @@ private fun Actions(vm: GameViewModel) {
 
 @Composable
 private fun ActionButton(icon: String, label: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val tema = LocalTema.current
     Column(
         Modifier.clip(RoundedCornerShape(14.dp))
-            .background(if (active) Color(0xFFF8BBD0) else Color.Transparent)
+            .background(if (active) tema.primario else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
             .alpha(if (enabled) 1f else 0.4f)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(icon, fontSize = 22.sp)
-        Text(label, fontSize = 12.sp, color = Cafe)
+        Text(label, fontSize = 12.sp, color = if (active) tema.sobrePrimario else tema.sobreFondo)
     }
 }
 
 @Composable
 private fun Palette(vm: GameViewModel) {
+    val tema = LocalTema.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         for (v in 1..9) {
             val left = 9 - vm.placedCount(v)
@@ -343,7 +402,7 @@ private fun Palette(vm: GameViewModel) {
                 Modifier.weight(1f)
                     .testTag("cat_$v")
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
+                    .background(tema.superficie)
                     .clickable(enabled = !done) { vm.input(v) }
                     .alpha(if (done) 0.25f else 1f)
                     .padding(vertical = 6.dp),
@@ -352,7 +411,7 @@ private fun Palette(vm: GameViewModel) {
                 CatFace(v, Modifier.fillMaxWidth().aspectRatio(1f).padding(horizontal = 2.dp))
                 Text(
                     if (vm.showNumbers) "$v·$left" else "$left",
-                    fontSize = 11.sp, color = Linea,
+                    fontSize = 11.sp, color = tema.textoSecundario,
                 )
             }
         }

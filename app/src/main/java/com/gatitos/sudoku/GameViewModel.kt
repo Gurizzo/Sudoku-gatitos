@@ -88,6 +88,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("vibracion", vibrationOn).apply()
     }
 
+    // ---- Tema por fiestas
+    var opcionDeTema by mutableStateOf(leerOpcionDeTema())
+        private set
+    var fechaDeHoy by mutableStateOf(CalendarioDeFiestas.hoyEnMontevideo())
+        private set
+    /** El tema que se ve ahora: el elegido, o el de la fiesta del día si está en "Automático". */
+    val temaActivo: TemaVisual get() = Temas.resolver(opcionDeTema, fechaDeHoy)
+
+    fun elegirTema(opcion: OpcionDeTema) {
+        opcionDeTema = opcion
+        prefs.edit().putString("tema", opcion.name).apply()
+    }
+
+    /** Se llama al volver a la app, por si cambió el día mientras estaba abierta. */
+    fun actualizarFecha() {
+        fechaDeHoy = CalendarioDeFiestas.hoyEnMontevideo()
+    }
+
+    private fun leerOpcionDeTema(): OpcionDeTema =
+        OpcionDeTema.entries.firstOrNull { it.name == prefs.getString("tema", null) } ?: OpcionDeTema.AUTOMATICO
+
     fun toggleNumbers() {
         showNumbers = !showNumbers
         prefs.edit().putBoolean("numeros", showNumbers).apply()
