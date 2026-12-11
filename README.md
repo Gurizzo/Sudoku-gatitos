@@ -7,10 +7,10 @@ Sudoku para Android **sin anuncios** donde, en vez de números, se juega con 9 g
 **▶️ [Descargar e instalar la última versión (APK)](https://github.com/Gurizzo/Sudoku-gatitos/releases/latest)**: Android 8.0 o superior.
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Partida de Sudoku Gatitos: elegir dificultad, colocar gatitos, un error en gris, notas, pista y victoria" width="320">
+  <img src="docs/demo.gif" alt="Partida de Sudoku Gatitos con el tema navideño: elegir dificultad, colocar gatitos, un error en gris, notas, pista y victoria" width="320">
 </p>
 
-En el GIF: elegir la dificultad, colocar gatitos, un error (el teléfono vibra, la casilla se sacude y el gatito
+En el GIF (con el tema navideño): elegir la dificultad, colocar gatitos, un error (el teléfono vibra, la casilla se sacude y el gatito
 queda en gris), notas, una pista y ganar la partida.
 
 El GIF se graba en un celular con una prueba que juega sola (`DemoRecording`):
@@ -26,6 +26,30 @@ adb shell am instrument -w -e demo true -e class com.gatitos.sudoku.DemoRecordin
 - Si te equivocas, el teléfono vibra, la casilla se sacude y el gatito queda en gris. Tienes 3 vidas.
 - Notas, deshacer, borrar y 3 pistas por partida.
 - Opción para mostrar el número en cada gatito.
+- Temas automáticos según las fiestas de Uruguay (ver abajo).
+
+## Temas por fiestas
+Con el ajuste **Tema: Automático** (el que viene por defecto), la app cambia sola de colores y decoración
+según la fecha en Montevideo. También se puede fijar un tema desde el menú.
+
+<p align="center">
+  <img src="docs/temas.png" alt="Menú de la app con los 7 temas: Clásico, Navidad, Halloween, Carnaval, Turismo, Día del Gato y Noche de la Nostalgia" width="100%">
+</p>
+
+| Tema | Fechas (inclusive) | Qué cambia |
+|---|---|---|
+| Navidad y Año Nuevo | 01/12 al 06/01 | Gorro de Papá Noel, nieve, rojo y verde |
+| Halloween | 24/10 al 01/11 | Sombrero de bruja, murciélagos y luna, naranja y violeta; gatitos negros en el título |
+| Carnaval | Las 2 semanas antes del martes de Carnaval, incluido el martes | Antifaz y confeti |
+| Turismo y Pascuas | Del lunes al domingo de Pascua | Orejas de conejo y huevos de Pascua |
+| Día del Gato | 07/08 al 09/08 | Corona y confeti dorado |
+| Noche de la Nostalgia | 23/08 al 25/08 | Paleta disco y bola de espejos |
+| Clásico | El resto del año | Los colores de siempre |
+
+El martes de Carnaval es 47 días antes del domingo de Pascua, que se calcula con el algoritmo de
+Meeus/Jones/Butcher (`CalendarioDeFiestas.kt`), sin librerías. Los accesorios y decoraciones están
+dibujados con código (Canvas), sin imágenes de terceros. Todos los temas cumplen un contraste mínimo
+de 4.5:1 para textos y números (comprobado en `TemasTest`).
 
 ## Sonidos
 Grabaciones reales con licencia **CC0 (dominio público)** de Freesound, recortadas y normalizadas a OGG
@@ -65,11 +89,12 @@ Si no existe, el release se firma con la clave debug.
 
 ## Pruebas
 ```
-./gradlew testDebugUnitTest                        # genera 160 tableros y comprueba que todos sean resolubles
+./gradlew testDebugUnitTest                        # tableros resolubles, fechas de las fiestas y contraste de los temas
 ./gradlew installDebug installDebugAndroidTest     # instala la app de pruebas en el celular
 adb shell am instrument -w com.gatitos.sudoku.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Las pruebas en el celular recorren el menú, las 4 dificultades, colocar gatitos bien y mal
-(vibración + gris), quedarse sin vidas, notas/deshacer/borrar/pista y ganar una partida.
+(vibración + gris), quedarse sin vidas, notas/deshacer/borrar/pista, ganar una partida y
+recorrer los 7 temas desde el ajuste (menú y tablero de cada uno).
 Guardan capturas en `/sdcard/Android/data/com.gatitos.sudoku.debug/files/capturas/`.

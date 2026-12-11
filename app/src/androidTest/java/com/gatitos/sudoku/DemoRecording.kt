@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,9 +51,20 @@ class DemoRecording {
 
     @Test
     fun demo() {
+        // El GIF muestra el tema navideño; al final se vuelve a lo que estaba elegido
+        val temaAntes = vm.opcionDeTema
+        vm.elegirTema(OpcionDeTema.NAVIDAD)
+        try {
+            jugarDemo()
+        } finally {
+            vm.elegirTema(temaAntes)
+        }
+    }
+
+    private fun jugarDemo() {
         rule.mainClock.autoAdvance = false
         pause(2000)
-        rule.onNodeWithText("${Difficulty.FACIL.emoji}  ${Difficulty.FACIL.label}").performClick()
+        rule.onNodeWithText("${Difficulty.FACIL.emoji}  ${Difficulty.FACIL.label}").performScrollTo().performClick()
         rule.mainClock.autoAdvance = true
         rule.waitUntil(20_000) { !vm.loading && vm.hasGame }
         rule.mainClock.autoAdvance = false

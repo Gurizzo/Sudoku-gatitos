@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,7 +45,7 @@ class GameFlowTest {
     }
 
     private fun startGame(d: Difficulty) {
-        rule.onNodeWithText("${d.emoji}  ${d.label}").performClick()
+        rule.onNodeWithText("${d.emoji}  ${d.label}").performScrollTo().performClick()
         rule.waitUntil(20_000) { !vm.loading && vm.hasGame }
         rule.waitForIdle()
     }
@@ -61,11 +62,12 @@ class GameFlowTest {
 
     @Test
     fun menuMuestraLasCuatroDificultades() {
-        Difficulty.entries.forEach { rule.onNodeWithText("${it.emoji}  ${it.label}").assertIsDisplayed() }
-        rule.onNodeWithText("Mostrar números en los gatitos", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Sonidos", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Vibrar al equivocarse", substring = true).assertIsDisplayed()
         capture("01_menu")
+        Difficulty.entries.forEach { rule.onNodeWithText("${it.emoji}  ${it.label}").performScrollTo().assertIsDisplayed() }
+        rule.onNodeWithText("Mostrar números en los gatitos", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Sonidos", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Vibrar al equivocarse", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("opcion_tema").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -159,8 +161,8 @@ class GameFlowTest {
     @Test
     fun sonidoYVibracionSePuedenDesactivar() {
         assertTrue(vm.soundOn && vm.vibrationOn)
-        rule.onNodeWithTag("opcion_sonido").performClick()
-        rule.onNodeWithTag("opcion_vibracion").performClick()
+        rule.onNodeWithTag("opcion_sonido").performScrollTo().performClick()
+        rule.onNodeWithTag("opcion_vibracion").performScrollTo().performClick()
         rule.waitForIdle()
         try {
             assertFalse(vm.soundOn)
@@ -242,5 +244,67 @@ class GameFlowTest {
 
         rule.onNodeWithText("Otra partida").performClick()
         rule.waitUntil(20_000) { !vm.loading && vm.status == Status.PLAYING }
+    }
+
+    @Test
+    fun recorrerLosSieteTemasConElAjuste() {
+        val opciones = listOf(OpcionDeTema.CLASICO) + OpcionDeTema.entries.filter { it.fiesta != null }
+        val numerosAntes = vm.showNumbers
+        if (!numerosAntes) rule.onNodeWithTag("opcion_numeros").performScrollTo().performClick()
+        try {
+            for (opcion in opciones) {
+                rule.onNodeWithTag("opcion_tema").performScrollTo().performClick()
+                rule.onNodeWithTag("tema_${opcion.name}").performClick()
+                rule.waitForIdle()
+
+                val esperado = Temas.resolver(opcion, vm.fechaDeHoy)
+                assertEquals(esperado.nombre, vm.temaActivo.nombre)
+                esperado.decoracion?.let { rule.onNodeWithTag("decoracion_${it.name}").assertExists() }
+                Log.i("GatitosTest", "Tema ${opcion.etiqueta}: ${vm.temaActivo.nombre}, accesorio ${esperado.accesorio}")
+
+                rule.onNodeWithText("Sudoku Gatitos").performScrollTo()
+                capture("10_${opcion.ordinal}_${opcion.name.lowercase()}_menu")
+
+                // Tablero con un gatito bien puesto, uno mal puesto y una celda seleccionada
+                startGame(Difficulty.FACIL)
+                val bien = firstEmpty()
+                tapCell(bien); tapCat(vm.solutionAt(bien))
+                val mal = firstEmpty()
+                tapCell(mal); tapCat(wrongCats(mal).first())
+                tapCell(firstEmpty())
+                rule.waitForIdle()
+                capture("11_${opcion.ordinal}_${opcion.name.lowercase()}_tablero")
+                rule.onNodeWithText("← Menú").performClick()
+                rule.waitForIdle()
+            }
+
+            // Automático: sigue la fecha de hoy en Montevideo
+            rule.onNodeWithTag("opcion_tema").performScrollTo().performClick()
+            rule.onNodeWithTag("tema_AUTOMATICO").performClick()
+            rule.waitForIdle()
+            val hoy = CalendarioDeFiestas.hoyEnMontevideo()
+            assertEquals(Temas.resolver(OpcionDeTema.AUTOMATICO, hoy).nombre, vm.temaActivo.nombre)
+            Log.i("GatitosTest", "Automático el $hoy: ${vm.temaActivo.nombre}")
+        } finally {
+            vm.elegirTema(OpcionDeTema.AUTOMATICO)
+            if (vm.showNumbers != numerosAntes) vm.toggleNumbers()
+        }
+    }
+
+    @Test
+    fun elTemaElegidoQuedaGuardado() {
+        try {
+            rule.onNodeWithTag("opcion_tema").performScrollTo().performClick()
+            rule.onNodeWithTag("tema_HALLOWEEN").performClick()
+            rule.waitForIdle()
+            rule.activityRule.scenario.recreate()
+            rule.waitForIdle()
+            assertEquals(OpcionDeTema.HALLOWEEN, vm.opcionDeTema)
+            // Un ViewModel nuevo (como al abrir la app de cero) lee lo guardado
+            val nuevo = GameViewModel(rule.activity.application)
+            assertEquals(OpcionDeTema.HALLOWEEN, nuevo.opcionDeTema)
+        } finally {
+            vm.elegirTema(OpcionDeTema.AUTOMATICO)
+        }
     }
 }

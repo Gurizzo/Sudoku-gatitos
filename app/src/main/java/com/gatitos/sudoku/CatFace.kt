@@ -41,15 +41,21 @@ val CATS = listOf(
     CatStyle("Esmoquin", Color(0xFF3B3B45), Color(0xFFFFFFFF), Pattern.TUXEDO, eyes = Color(0xFF7CCB6B)),
 )
 
-/** Dibuja la cara del gatito número [value] (1..9). */
+/** Dibuja la cara del gatito número [value] (1..9). [accesorio] es lo que lleva puesto (por defecto, el del tema). */
 @Composable
-fun CatFace(value: Int, modifier: Modifier = Modifier, alpha: Float = 1f, gray: Boolean = false) {
+fun CatFace(
+    value: Int,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+    gray: Boolean = false,
+    accesorio: Accesorio? = LocalTema.current.accesorio,
+) {
     val style = CATS[value - 1]
     Canvas(modifier) {
         val s = size.minDimension
         if (gray) drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), GrayPaint) }
         translate((size.width - s) / 2, (size.height - s) / 2) {
-            drawCat(style, s, alpha)
+            drawCat(style, s, alpha, accesorio)
         }
         if (gray) drawIntoCanvas { it.restore() }
     }
@@ -61,7 +67,7 @@ private val GrayPaint = Paint().apply {
     alpha = 0.5f
 }
 
-private fun DrawScope.drawCat(st: CatStyle, s: Float, a: Float) {
+private fun DrawScope.drawCat(st: CatStyle, s: Float, a: Float, accesorio: Accesorio?) {
     val outline = Color(0xFF5A4A42)
     val lineW = s * 0.035f
     val dark = st.fur.luminance() < 0.3f
@@ -82,6 +88,8 @@ private fun DrawScope.drawCat(st: CatStyle, s: Float, a: Float) {
         lineTo(o + m * s * 0.38f, s * 0.30f)
         close()
     }
+
+    dibujarAccesorioDetras(accesorio, s, a)
 
     val earColor = if (st.pattern == Pattern.SIAMESE) st.accent else st.fur
     for (left in listOf(true, false)) {
@@ -123,6 +131,8 @@ private fun DrawScope.drawCat(st: CatStyle, s: Float, a: Float) {
     drawCircle(Color(0xFFFF8FAB), s * 0.07f, Offset(s * 0.25f, s * 0.70f), alpha = a * 0.45f)
     drawCircle(Color(0xFFFF8FAB), s * 0.07f, Offset(s * 0.75f, s * 0.70f), alpha = a * 0.45f)
 
+    dibujarAccesorioEnLaCara(accesorio, s, a)
+
     // Ojos
     for (x in listOf(0.34f, 0.66f)) {
         val c = Offset(s * x, s * 0.56f)
@@ -153,6 +163,8 @@ private fun DrawScope.drawCat(st: CatStyle, s: Float, a: Float) {
         drawLine(wc, Offset(s * 0.30f, s * (0.70f + dy)), Offset(s * 0.02f, s * (0.66f + dy * 2)), ww, StrokeCap.Round, alpha = a * 0.8f)
         drawLine(wc, Offset(s * 0.70f, s * (0.70f + dy)), Offset(s * 0.98f, s * (0.66f + dy * 2)), ww, StrokeCap.Round, alpha = a * 0.8f)
     }
+
+    dibujarAccesorioEncima(accesorio, s, a)
 }
 
 private fun Color.luminance(): Float = 0.299f * red + 0.587f * green + 0.114f * blue
