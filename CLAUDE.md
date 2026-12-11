@@ -4,6 +4,7 @@ App Android de sudoku sin anuncios: en vez de números se juega con 9 gatitos. R
 `Gurizzo/Sudoku-gatitos`, se distribuye como APK firmada en los Releases.
 
 ## Stack
+Licencia MIT (`LICENSE`, Copyright (c) 2026 Gurizzo). Los sonidos CC0 siguen con su propia licencia.
 Kotlin 2.1, Jetpack Compose (BOM 2024.12.01), AGP 8.7.3, Gradle 8.11.1. compileSdk/targetSdk 35, minSdk 26.
 JDK 17 o superior. Sin dependencias pagas ni recursos de terceros salvo los sonidos CC0 citados en el README.
 
