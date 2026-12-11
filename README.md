@@ -117,3 +117,9 @@ recorrer los 7 temas (menú y tablero de cada uno), el interruptor de temas, el 
 Para probar en horizontal se agrega `-e orientacion horizontal`; la letra grande se prueba con
 `adb shell settings put system font_scale 2.0` (y después volver a `1.0`).
 Guardan capturas en `/sdcard/Android/data/com.gatitos.sudoku.debug/files/capturas/`.
+
+## Licencia
+El código es [MIT](LICENSE).
+
+Los sonidos de `app/src/main/res/raw/` no están bajo MIT: son grabaciones de Freesound con su propia
+licencia, CC0 (dominio público). Ver la sección [Sonidos](#sonidos).
