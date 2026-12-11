@@ -61,6 +61,45 @@ class ActualizacionesTest {
     }
 
     @Test
+    fun unaUrlAjenaNoSeAbre() {
+        fun pagina(url: String) =
+            Actualizaciones.leerRespuesta("""{"tag_name":"v2.0.0","html_url":"$url"}""")!!.pagina
+        val propia = "https://github.com/Gurizzo/Sudoku-gatitos/releases/tag/v2.0.0"
+        assertEquals(propia, pagina(propia))
+        // Otro repo de GitHub, otro sitio, http o un dominio parecido: siempre la página de Releases propia
+        listOf(
+            "https://github.com/OtroUsuario/Sudoku-gatitos/releases/tag/v2.0.0",
+            "https://github.com/Gurizzo/OtroRepo/releases/tag/v2.0.0",
+            "https://github.com.malicioso.com/Gurizzo/Sudoku-gatitos/releases/",
+            "http://github.com/Gurizzo/Sudoku-gatitos/releases/tag/v2.0.0",
+            "https://otro.sitio/x",
+            "javascript:alert(1)",
+        ).forEach { assertEquals(it, Actualizaciones.PAGINA_DE_RELEASES, pagina(it)) }
+    }
+
+    @Test
+    fun unaRespuestaEnormeSeDescarta() {
+        val limite = Actualizaciones.TAMANIO_MAXIMO_BYTES
+        val normal = """{"tag_name":"v1.3.0"}"""
+        assertEquals(normal, Actualizaciones.leerAcotado(normal.byteInputStream()))
+        // Justo en el límite se lee; un byte más, se descarta
+        assertEquals(limite, Actualizaciones.leerAcotado(ByteArray(limite) { 'a'.code.toByte() }.inputStream())!!.length)
+        assertNull(Actualizaciones.leerAcotado(ByteArray(limite + 1) { 'a'.code.toByte() }.inputStream()))
+        // Una respuesta "infinita" no se lee entera: corta apenas pasa el límite
+        var entregados = 0L
+        val infinita = object : java.io.InputStream() {
+            override fun read(): Int { entregados++; return 'a'.code }
+        }
+        assertNull(Actualizaciones.leerAcotado(infinita))
+        assertTrue(entregados <= limite + 1)
+        // Una etiqueta larguísima se acota antes de mostrarla
+        val larga = "v1." + "9".repeat(10_000)
+        val aviso = Actualizaciones.leerRespuesta("""{"tag_name":"$larga"}""")!!
+        assertEquals(Actualizaciones.LARGO_MAXIMO_ETIQUETA, aviso.etiqueta.length)
+        assertNull(Actualizaciones.leerRespuesta("""{"tag_name":"   "}"""))
+    }
+
+    @Test
     fun sinConexionDevuelveNullSinColgarse() {
         val inicio = System.currentTimeMillis()
         assertNull(Actualizaciones.consultarUltimaVersion("http://127.0.0.1:1/"))

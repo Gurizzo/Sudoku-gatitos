@@ -1,5 +1,6 @@
 package com.gatitos.sudoku
 
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
@@ -14,6 +15,12 @@ data class AvisoDeVersion(val etiqueta: String, val pagina: String)
 object Actualizaciones {
     const val URL_ULTIMA_VERSION = "https://api.github.com/repos/Gurizzo/Sudoku-gatitos/releases/latest"
     const val PAGINA_DE_RELEASES = "https://github.com/Gurizzo/Sudoku-gatitos/releases/latest"
+    /** Solo se abren páginas de Releases de este repo; cualquier otro enlace se cambia por [PAGINA_DE_RELEASES]. */
+    const val PREFIJO_PERMITIDO = "https://github.com/Gurizzo/Sudoku-gatitos/releases/"
+    /** La respuesta real pesa unos pocos KB: algo más grande se descarta sin leerlo entero. */
+    const val TAMANIO_MAXIMO_BYTES = 64 * 1024
+    /** Largo máximo de la etiqueta que se muestra en el aviso. */
+    const val LARGO_MAXIMO_ETIQUETA = 32
     private const val ESPERA_MAXIMA_MS = 5_000
 
     /**
@@ -42,11 +49,33 @@ object Actualizaciones {
         compararVersiones(publicada, instalada) > 0 &&
             (descartada == null || compararVersiones(publicada, descartada) != 0)
 
-    /** Saca `tag_name` y `html_url` de la respuesta de la API de GitHub. Null si no están. */
+    /**
+     * Saca `tag_name` y `html_url` de la respuesta de la API de GitHub. Null si no hay etiqueta.
+     * La etiqueta se acota a [LARGO_MAXIMO_ETIQUETA] caracteres y la página tiene que ser un Release de este repo.
+     */
     fun leerRespuesta(json: String): AvisoDeVersion? {
-        val etiqueta = campo(json, "tag_name") ?: return null
-        val pagina = campo(json, "html_url")?.takeIf { it.startsWith("https://github.com/") } ?: PAGINA_DE_RELEASES
+        val etiqueta = campo(json, "tag_name")?.trim()?.take(LARGO_MAXIMO_ETIQUETA)?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val pagina = campo(json, "html_url")?.takeIf { esPaginaPermitida(it) } ?: PAGINA_DE_RELEASES
         return AvisoDeVersion(etiqueta, pagina)
+    }
+
+    fun esPaginaPermitida(direccion: String): Boolean =
+        direccion.startsWith(PREFIJO_PERMITIDO) && direccion.none { it.isWhitespace() }
+
+    /**
+     * Lee el texto como mucho hasta [maximoBytes]. Si la respuesta es más grande devuelve null
+     * sin guardarla entera en memoria.
+     */
+    fun leerAcotado(entrada: InputStream, maximoBytes: Int = TAMANIO_MAXIMO_BYTES): String? {
+        val bufer = ByteArray(maximoBytes + 1)
+        var leidos = 0
+        while (leidos <= maximoBytes) {
+            val n = entrada.read(bufer, leidos, bufer.size - leidos)
+            if (n < 0) break
+            leidos += n
+        }
+        return if (leidos > maximoBytes) null else String(bufer, 0, leidos, Charsets.UTF_8)
     }
 
     private fun campo(json: String, nombre: String): String? =
@@ -64,12 +93,13 @@ object Actualizaciones {
             conexion.setRequestProperty("Accept", "application/vnd.github+json")
             conexion.setRequestProperty("User-Agent", "SudokuGatitos")
             if (conexion.responseCode == HttpURLConnection.HTTP_OK) {
-                leerRespuesta(conexion.inputStream.bufferedReader().use { it.readText() })
+                conexion.inputStream.use { leerAcotado(it) }?.let { leerRespuesta(it) }
             } else null
         } finally {
             conexion.disconnect()
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
+        // Incluye OutOfMemoryError y cualquier rareza de la red: el aviso es opcional, nunca rompe la app
         null
     }
 }
